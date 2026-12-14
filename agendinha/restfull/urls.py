@@ -52,6 +52,7 @@ urlpatterns = [
     path('admin/usuarios', user.user_list, name='admin-user-list'),
     path('admin/usuarios/<int:id>/delete', user.user_admin_delete, name='admin-user-delete'),
     path('admin/usuarios/<int:id>/update', user.user_admin_update, name='admin-user-update'),
+    path('admin/notificacoes/resetar-inscricoes', subscription.reset_all_subscriptions, name='reset-all-subscriptions'),
 
     # ========================================================================
     # RESPONSÁVEIS
