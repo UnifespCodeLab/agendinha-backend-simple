@@ -11,8 +11,8 @@ from rest_framework import status
 from django.db import transaction
 from datetime import datetime, timedelta
 from django.utils import timezone
-from .subscription import send_push
-from ..tasks import send_push_broadcast_task
+from .subscription import send_push, send_push_broadcast
+import threading
 
 # ============================================================================
 # VIEWS DE NOTIFICAÇÕES
@@ -85,7 +85,11 @@ def notification_create(request):
         batch_size=500,
     )
     transaction.on_commit(
-        lambda: send_push_broadcast_task.delay(user_ids, titulo, descricao, "/", "aparte")
+        lambda: threading.Thread(
+            target=send_push_broadcast,
+            args=(user_ids, titulo, descricao, "/", "aparte"),
+            daemon=True,
+        ).start()
     )
     return Response({'enviadas': len(user_ids)}, status=status.HTTP_201_CREATED)
     
