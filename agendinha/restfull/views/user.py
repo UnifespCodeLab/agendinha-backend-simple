@@ -225,13 +225,6 @@ def user_login_google(request):
     )
 
 
-@extend_schema(
-    tags=['Autenticação - Usuários'],
-    summary='Pedido de alteração de senha do usuário',
-    description='Envia um pedido de alteração de senha para o e-mail do usuário',
-    request=UserRequestNewPasswordSerializer,
-    responses={200: None, 400: None},
-)
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def user_request_password_update(request):
@@ -243,17 +236,18 @@ def user_request_password_update(request):
 
     try:
         user = Usuario.objects.get(email=serializer.validated_data["email"])
-        if not user:
-            return Response(status=status.HTTP_401_UNAUTHORIZED)
-        
-        if user.modo_google or not user.cadastro_confirmado:
-            return Response(status=status.HTTP_403_FORBIDDEN)
-        
-        user_request_password_update_email(user)
+    except Usuario.DoesNotExist:
+        return Response(status=status.HTTP_401_UNAUTHORIZED)
 
-        return Response(status=status.HTTP_200_OK)
+    if user.modo_google or not user.cadastro_confirmado:
+        return Response(status=status.HTTP_403_FORBIDDEN)
+
+    try:
+        user_request_password_update_email(user)
     except ValueError:
         return Response(status=status.HTTP_400_BAD_REQUEST)
+
+    return Response(status=status.HTTP_200_OK)
 
 def user_request_password_update_email(user: Usuario):
     token = user.make_token()
@@ -522,45 +516,37 @@ def user_password_update(request):
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    assert isinstance(serializer.validated_data, dict)
-
-    if 'senha_atual' in request.data:
-        try:
-            auth_header = request.headers.get('Authorization')
-            if not user.check_password(serializer.validated_data['senha_atual']):
-                return Response(
-                    {"message": "Senha atual incompatível."},
-                    status=status.HTTP_401_UNAUTHORIZED
-                )
-
-            if not auth_header or not auth_header.startswith('Bearer '):
-                return Response(
-                    {"message": "Autenticação incompatível."},
-                    status=status.HTTP_401_UNAUTHORIZED
-                )
-            user = Usuario.objects.get(id_usuario=serializer.validated_data['id'])
-            user.set_password(serializer.validated_data['senha_nova'])
-            user.save()
-            return Response(status=status.HTTP_200_OK)
-        except Exception as e:
-            return Response(
-                {"message": "Não foi possível atualizar a senha do usuário.",
-                "error": str(e)},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+    data = serializer.validated_data
+    assert isinstance(data, dict)
 
     try:
-        user = Usuario.objects.get(id_usuario=serializer.validated_data['id'])
-        user.set_password(serializer.validated_data['senha_nova'])
-        user.save()
-        return Response(status=status.HTTP_200_OK)
-    except Exception as e:
-        print(e)
-        return Response(
-            {"message": "Não foi possível atualizar a senha do usuário.",
-             "error": str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
+        user = Usuario.objects.get(id_usuario=data['id'])
+    except Usuario.DoesNotExist:
+        return Response({"message": "Usuário não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+
+    if 'senha_atual' in data:
+        auth_header = request.headers.get('Authorization')
+        if not auth_header or not auth_header.startswith('Bearer '):
+            return Response(
+                {"message": "Autenticação incompatível."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        if getattr(request.user, 'id_usuario', None) != user.id_usuario:
+            return Response(
+                {"message": "Você só pode alterar a sua própria senha."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not user.check_password(data['senha_atual']):
+            return Response(
+                {"message": "Senha atual incompatível.", "code": "senha_atual_incorreta"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    user.set_password(data['senha_nova'])
+    user.save()
+    return Response(status=status.HTTP_200_OK)
 
 @extend_schema(
     tags=['Autenticação - Usuários'],
