@@ -800,6 +800,12 @@ def user_admin_register(request):
                 {"message": "Já existe um usuário com o telefone requisitado."},
                 status=status.HTTP_409_CONFLICT,
             )
+
+        if Usuario.objects.filter(email=email).exists():
+            return Response(
+                {"message": "Já existe um usuário com o e-mail requisitado."},
+                status=status.HTTP_409_CONFLICT,
+            )
  
     try:
         with transaction.atomic():
@@ -811,18 +817,18 @@ def user_admin_register(request):
             )
             user.set_password(data['senha'])
             user.save()
-            user_register_email_confirm(user)  # se falhar, o usuário não é criado
+            user_register_email_confirm(user)
         return Response(status=status.HTTP_200_OK)
-    except IntegrityError:
+    except IntegrityError as e:
         # Corrida entre o exists() acima e o save()
         return Response(
-            {"message": "Já existe um usuário com o telefone requisitado."},
+            {"message": "Já existe um usuário com esses dados.", "error": str(e)},
             status=status.HTTP_409_CONFLICT,
         )
-    except Exception:
+    except Exception as e:
         logger.exception("Erro ao cadastrar usuário")
         return Response(
-            {"message": "Erro ao cadastrar usuario."},
+            {"message": "Erro ao cadastrar usuario.", "error": str(e)},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
