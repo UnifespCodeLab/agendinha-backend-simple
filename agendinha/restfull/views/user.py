@@ -137,7 +137,7 @@ def user_login(request):
             status=status.HTTP_401_UNAUTHORIZED
         )
 
-    user_serializer = UserSerializer(user)
+    user_serializer = UserSerializer(user, context={'request': request})
 
     notifications_obj = Notificacao.objects.filter(usuario=user.id_usuario)
     notifications_data = NotificationSerializer(notifications_obj, many=True).data
@@ -219,7 +219,7 @@ def user_login_google(request):
  
     return Response(
         {
-            "usuario": UserSerializer(user).data,
+            "usuario": UserSerializer(user, context={'request': request}).data,
             "notificacoes": NotificationSerializer(notifications, many=True).data,
             "token": token,
         },
@@ -375,7 +375,7 @@ def user_search_by_id(request):
         return Response({}, status=status.HTTP_200_OK)
         
     user = Usuario.objects.get(id_usuario=id)
-    user_serializer = UserSerializer(user)
+    user_serializer = UserSerializer(user, context={'request': request})
 
     notificacoes = Notificacao.objects.filter(usuario=id)
     todas_notificacoes = NotificationSerializer(notificacoes, many=True).data
@@ -404,7 +404,7 @@ def user_search_by_name(request):
         return Response([], status=status.HTTP_200_OK)
         
     usuarios = Usuario.objects.filter(role=Role.USER, nome__icontains=nome)[:50]
-    serializer = UserSerializer(usuarios, many=True)
+    serializer = UserSerializer(usuarios, context={'request': request}, many=True)
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 
