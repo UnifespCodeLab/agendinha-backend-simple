@@ -109,7 +109,6 @@ class UserSerializer(serializers.ModelSerializer):
             'role', 
             'responsavel', 
             'foto_perfil', 
-            'ativar_notificacoes_consultas',
             'google_conectado',
         ]
         read_only_fields = ['id_usuario', 'cadastro_confirmado', 'role', 'responsavel']
