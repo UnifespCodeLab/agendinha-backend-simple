@@ -59,7 +59,10 @@ def notification_create(request):
         )
         notification.save()
         response_serializer = NotificationSerializer(notification)
-        send_push(user.id_usuario, data['titulo'], data['descricao'])
+        categoria = "agendamentos" if 'id_agendamento' in data else "aparte"
+        transaction.on_commit(
+            lambda: send_push(user.id_usuario, data['titulo'], data['descricao'], categoria=categoria)
+        )
         return Response(response_serializer.data, status=status.HTTP_201_CREATED)
 
     user_ids = list(
@@ -82,7 +85,7 @@ def notification_create(request):
         batch_size=500,
     )
     transaction.on_commit(
-        lambda: send_push_broadcast_task.delay(user_ids, titulo, descricao)
+        lambda: send_push_broadcast_task.delay(user_ids, titulo, descricao, "/", "aparte")
     )
     return Response({'enviadas': len(user_ids)}, status=status.HTTP_201_CREATED)
     
