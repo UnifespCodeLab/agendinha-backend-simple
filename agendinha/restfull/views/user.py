@@ -36,6 +36,8 @@ from .utils import (
 )
 from django.db.models import Q
 import logging
+import uuid
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -345,7 +347,7 @@ def user_get(request):
     Migrado de: UserController.getUser()
     """
     user = Usuario.objects.get(id_usuario=request.user.id_usuario)
-    serializer = UserSerializer(user)
+    serializer = UserSerializer(user, context={'request': request})
 
     notificacoes = Notificacao.objects.filter(usuario=user.id_usuario)
     todas_notificacoes = NotificationSerializer(notificacoes, many=True).data
@@ -490,12 +492,17 @@ def user_notification_status_update(request):
 def user_avatar_update(request):
     user_id = request.data['id']
     profile_image = request.data['foto_perfil']
-    
+
     try:
+        extension = os.path.splitext(profile_image.name)[1]
+        profile_image.name = f"{uuid.uuid4().hex}{extension}"
+
         user = Usuario.objects.get(id_usuario=user_id)
         user.foto_perfil = profile_image
         user.save()
+
         return Response(status=status.HTTP_200_OK)
+
     except Exception as e:
         return Response(
             {"message": "Não foi possível atualizar o Usuário."},
@@ -734,7 +741,7 @@ def user_search_by_name(request):
         return Response([], status=status.HTTP_200_OK)
         
     usuarios = Usuario.objects.filter(role=Role.USER, nome__icontains=nome)[:50]
-    serializer = UserSerializer(usuarios, many=True)
+    serializer = UserSerializer(usuarios, context={'request': request}, many=True)
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 @extend_schema(
