@@ -119,3 +119,7 @@ media/
 
 # Google Credentials
 credentials.json
+
+# VAPID keys
+private_key.pem
+public_key.pem

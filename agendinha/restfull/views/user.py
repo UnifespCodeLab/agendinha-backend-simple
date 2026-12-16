@@ -36,6 +36,8 @@ from .utils import (
 )
 from django.db.models import Q
 import logging
+import uuid
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +137,7 @@ def user_login(request):
             status=status.HTTP_401_UNAUTHORIZED
         )
 
-    user_serializer = UserSerializer(user)
+    user_serializer = UserSerializer(user, context={'request': request})
 
     notifications_obj = Notificacao.objects.filter(usuario=user.id_usuario)
     notifications_data = NotificationSerializer(notifications_obj, many=True).data
@@ -217,7 +219,7 @@ def user_login_google(request):
  
     return Response(
         {
-            "usuario": UserSerializer(user).data,
+            "usuario": UserSerializer(user, context={'request': request}).data,
             "notificacoes": NotificationSerializer(notifications, many=True).data,
             "token": token,
         },
@@ -225,13 +227,6 @@ def user_login_google(request):
     )
 
 
-@extend_schema(
-    tags=['Autenticação - Usuários'],
-    summary='Pedido de alteração de senha do usuário',
-    description='Envia um pedido de alteração de senha para o e-mail do usuário',
-    request=UserRequestNewPasswordSerializer,
-    responses={200: None, 400: None},
-)
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def user_request_password_update(request):
@@ -243,17 +238,18 @@ def user_request_password_update(request):
 
     try:
         user = Usuario.objects.get(email=serializer.validated_data["email"])
-        if not user:
-            return Response(status=status.HTTP_401_UNAUTHORIZED)
-        
-        if user.modo_google or not user.cadastro_confirmado:
-            return Response(status=status.HTTP_403_FORBIDDEN)
-        
-        user_request_password_update_email(user)
+    except Usuario.DoesNotExist:
+        return Response(status=status.HTTP_401_UNAUTHORIZED)
 
-        return Response(status=status.HTTP_200_OK)
+    if user.modo_google or not user.cadastro_confirmado:
+        return Response(status=status.HTTP_403_FORBIDDEN)
+
+    try:
+        user_request_password_update_email(user)
     except ValueError:
         return Response(status=status.HTTP_400_BAD_REQUEST)
+
+    return Response(status=status.HTTP_200_OK)
 
 def user_request_password_update_email(user: Usuario):
     token = user.make_token()
@@ -351,7 +347,7 @@ def user_get(request):
     Migrado de: UserController.getUser()
     """
     user = Usuario.objects.get(id_usuario=request.user.id_usuario)
-    serializer = UserSerializer(user)
+    serializer = UserSerializer(user, context={'request': request})
 
     notificacoes = Notificacao.objects.filter(usuario=user.id_usuario)
     todas_notificacoes = NotificationSerializer(notificacoes, many=True).data
@@ -379,7 +375,7 @@ def user_search_by_id(request):
         return Response({}, status=status.HTTP_200_OK)
         
     user = Usuario.objects.get(id_usuario=id)
-    user_serializer = UserSerializer(user)
+    user_serializer = UserSerializer(user, context={'request': request})
 
     notificacoes = Notificacao.objects.filter(usuario=id)
     todas_notificacoes = NotificationSerializer(notificacoes, many=True).data
@@ -408,7 +404,7 @@ def user_search_by_name(request):
         return Response([], status=status.HTTP_200_OK)
         
     usuarios = Usuario.objects.filter(role=Role.USER, nome__icontains=nome)[:50]
-    serializer = UserSerializer(usuarios, many=True)
+    serializer = UserSerializer(usuarios, context={'request': request}, many=True)
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 
@@ -496,12 +492,17 @@ def user_notification_status_update(request):
 def user_avatar_update(request):
     user_id = request.data['id']
     profile_image = request.data['foto_perfil']
-    
+
     try:
+        extension = os.path.splitext(profile_image.name)[1]
+        profile_image.name = f"{uuid.uuid4().hex}{extension}"
+
         user = Usuario.objects.get(id_usuario=user_id)
         user.foto_perfil = profile_image
         user.save()
+
         return Response(status=status.HTTP_200_OK)
+
     except Exception as e:
         return Response(
             {"message": "Não foi possível atualizar o Usuário."},
@@ -522,45 +523,37 @@ def user_password_update(request):
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    assert isinstance(serializer.validated_data, dict)
-
-    if 'senha_atual' in request.data:
-        try:
-            auth_header = request.headers.get('Authorization')
-            if not user.check_password(serializer.validated_data['senha_atual']):
-                return Response(
-                    {"message": "Senha atual incompatível."},
-                    status=status.HTTP_401_UNAUTHORIZED
-                )
-
-            if not auth_header or not auth_header.startswith('Bearer '):
-                return Response(
-                    {"message": "Autenticação incompatível."},
-                    status=status.HTTP_401_UNAUTHORIZED
-                )
-            user = Usuario.objects.get(id_usuario=serializer.validated_data['id'])
-            user.set_password(serializer.validated_data['senha_nova'])
-            user.save()
-            return Response(status=status.HTTP_200_OK)
-        except Exception as e:
-            return Response(
-                {"message": "Não foi possível atualizar a senha do usuário.",
-                "error": str(e)},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+    data = serializer.validated_data
+    assert isinstance(data, dict)
 
     try:
-        user = Usuario.objects.get(id_usuario=serializer.validated_data['id'])
-        user.set_password(serializer.validated_data['senha_nova'])
-        user.save()
-        return Response(status=status.HTTP_200_OK)
-    except Exception as e:
-        print(e)
-        return Response(
-            {"message": "Não foi possível atualizar a senha do usuário.",
-             "error": str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
+        user = Usuario.objects.get(id_usuario=data['id'])
+    except Usuario.DoesNotExist:
+        return Response({"message": "Usuário não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+
+    if 'senha_atual' in data:
+        auth_header = request.headers.get('Authorization')
+        if not auth_header or not auth_header.startswith('Bearer '):
+            return Response(
+                {"message": "Autenticação incompatível."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        if getattr(request.user, 'id_usuario', None) != user.id_usuario:
+            return Response(
+                {"message": "Você só pode alterar a sua própria senha."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not user.check_password(data['senha_atual']):
+            return Response(
+                {"message": "Senha atual incompatível.", "code": "senha_atual_incorreta"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    user.set_password(data['senha_nova'])
+    user.save()
+    return Response(status=status.HTTP_200_OK)
 
 @extend_schema(
     tags=['Autenticação - Usuários'],
@@ -748,7 +741,7 @@ def user_search_by_name(request):
         return Response([], status=status.HTTP_200_OK)
         
     usuarios = Usuario.objects.filter(role=Role.USER, nome__icontains=nome)[:50]
-    serializer = UserSerializer(usuarios, many=True)
+    serializer = UserSerializer(usuarios, context={'request': request}, many=True)
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 @extend_schema(
@@ -800,6 +793,12 @@ def user_admin_register(request):
                 {"message": "Já existe um usuário com o telefone requisitado."},
                 status=status.HTTP_409_CONFLICT,
             )
+
+        if Usuario.objects.filter(email=email).exists():
+            return Response(
+                {"message": "Já existe um usuário com o e-mail requisitado."},
+                status=status.HTTP_409_CONFLICT,
+            )
  
     try:
         with transaction.atomic():
@@ -811,18 +810,18 @@ def user_admin_register(request):
             )
             user.set_password(data['senha'])
             user.save()
-            user_register_email_confirm(user)  # se falhar, o usuário não é criado
+            user_register_email_confirm(user)
         return Response(status=status.HTTP_200_OK)
-    except IntegrityError:
+    except IntegrityError as e:
         # Corrida entre o exists() acima e o save()
         return Response(
-            {"message": "Já existe um usuário com o telefone requisitado."},
+            {"message": "Já existe um usuário com esses dados.", "error": str(e)},
             status=status.HTTP_409_CONFLICT,
         )
-    except Exception:
+    except Exception as e:
         logger.exception("Erro ao cadastrar usuário")
         return Response(
-            {"message": "Erro ao cadastrar usuario."},
+            {"message": "Erro ao cadastrar usuario.", "error": str(e)},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 

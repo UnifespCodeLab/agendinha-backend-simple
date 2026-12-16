@@ -52,6 +52,7 @@ urlpatterns = [
     path('admin/usuarios', user.user_list, name='admin-user-list'),
     path('admin/usuarios/<int:id>/delete', user.user_admin_delete, name='admin-user-delete'),
     path('admin/usuarios/<int:id>/update', user.user_admin_update, name='admin-user-update'),
+    path('admin/notificacoes/resetar-inscricoes', subscription.reset_all_subscriptions, name='reset-all-subscriptions'),
 
     # ========================================================================
     # RESPONSÁVEIS
@@ -82,7 +83,9 @@ urlpatterns = [
     path('notificacoes/naoLidas', notification.notification_list_unread, name='notification-list-unread'),  # POST
     path('notificacoes/<int:id_notificacao>/lida', notification.notification_mark_as_read, name='notification-mark-read'),  # POST
 
-    path("salvar-inscricao", subscription.save_subscription, name="save_subscription"),
+    path('push/subscriptions', subscription.save_subscription), # POST
+    path('push/subscriptions/preferencias', subscription.update_subscription_preferences),
+    path('push/subscriptions/remover', subscription.delete_subscription), # DELETE
 ]
 
 # URLs que precisam de tratamento especial para métodos HTTP diferentes

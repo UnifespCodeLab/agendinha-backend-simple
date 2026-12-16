@@ -7,10 +7,7 @@ from .guardian import GuardianSerializer
 # SERIALIZERS DE USUÁRIOS
 # ============================================================================
 class CleanImageField(serializers.ImageField):
-    def to_representation(self, value):
-        if not value:
-            return None
-        return value.url.lstrip('/')
+    imagem = serializers.ImageField(use_url=True)
 
 class UserRegisterSerializer(serializers.Serializer):
     """
@@ -92,9 +89,15 @@ class UserSerializer(serializers.ModelSerializer):
     Migrado de: UserDTO
     """
     id_usuario = serializers.IntegerField(read_only=True)
-    foto_perfil = CleanImageField(required=False, allow_null=True)
+    foto_perfil = serializers.SerializerMethodField()
     responsavel = GuardianSerializer(read_only=True)
     google_conectado = serializers.SerializerMethodField()
+
+    def get_foto_perfil(self, obj):
+        if obj.foto_perfil:
+            request = self.context.get('request')
+            return request.build_absolute_uri(obj.foto_perfil.url)
+        return None
 
     def get_google_conectado(self, obj) -> bool:
         return bool(obj.google_refresh_token)
@@ -109,7 +112,6 @@ class UserSerializer(serializers.ModelSerializer):
             'role', 
             'responsavel', 
             'foto_perfil', 
-            'ativar_notificacoes_consultas',
             'google_conectado',
         ]
         read_only_fields = ['id_usuario', 'cadastro_confirmado', 'role', 'responsavel']

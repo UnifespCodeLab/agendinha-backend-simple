@@ -11,7 +11,8 @@ from rest_framework import status
 from django.db import transaction
 from datetime import datetime, timedelta
 from django.utils import timezone
-from .subscription import send_push
+from .subscription import send_push, send_push_broadcast
+import threading
 
 # ============================================================================
 # VIEWS DE NOTIFICAÇÕES
@@ -44,7 +45,7 @@ def notification_create(request):
     agendamento = None
 
     if 'id_agendamento' in data:
-        agendamento = Agendamento.objects.get(id_usuario=data['id_agendamento'])
+        agendamento = Agendamento.objects.get(id_agendamento=data['id_agendamento'])
 
     if 'id_usuario' in data:
         user = Usuario.objects.get(id_usuario=data['id_usuario'])
@@ -57,14 +58,18 @@ def notification_create(request):
             descricao=data['descricao'],
         )
         notification.save()
-        #send_push(user.id_usuario, "Notificação", "Novo agendamento marcado.")
         response_serializer = NotificationSerializer(notification)
-        return Response(response_serializer.data, status=status.HTTP_200_OK)
+        categoria = "agendamentos" if 'id_agendamento' in data else "aparte"
+        transaction.on_commit(
+            lambda: send_push(user.id_usuario, data['titulo'], data['descricao'], categoria=categoria)
+        )
+        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
 
     user_ids = list(
         Usuario.objects.filter(cadastro_confirmado=True)
         .values_list('id_usuario', flat=True)
     )
+    titulo, descricao = data['titulo'], data['descricao']
     Notificacao.objects.bulk_create(
         [
             Notificacao(
@@ -72,16 +77,20 @@ def notification_create(request):
                 agendamento=None,
                 data=timezone.now(),
                 lida=False,
-                titulo=data['titulo'],
-                descricao=data['descricao'],
+                titulo=titulo,
+                descricao=descricao,
             )
             for uid in user_ids
         ],
         batch_size=500,
     )
-    #transaction.on_commit(
-    #    lambda: send_push_broadcast(user_ids, data['titulo'], data['descricao'])
-    #)
+    transaction.on_commit(
+        lambda: threading.Thread(
+            target=send_push_broadcast,
+            args=(user_ids, titulo, descricao, "/", "aparte"),
+            daemon=True,
+        ).start()
+    )
     return Response({'enviadas': len(user_ids)}, status=status.HTTP_201_CREATED)
     
 @extend_schema(

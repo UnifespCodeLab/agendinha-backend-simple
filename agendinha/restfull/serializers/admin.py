@@ -36,7 +36,6 @@ class AdminUserListSerializer(serializers.ModelSerializer):
             'modo_google',
             'role',
             'responsavel',
-            'ativar_notificacoes_consultas',
             'foto_perfil',
         ]
         read_only_fields = fields

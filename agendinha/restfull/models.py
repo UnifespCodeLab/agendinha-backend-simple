@@ -53,7 +53,6 @@ class Usuario(models.Model):
     modo_google = models.BooleanField(default=False, null=False)
     google_refresh_token = models.TextField(null=True, blank=True)
     timeout_seconds = models.BigIntegerField(blank=True, default=10000)
-    ativar_notificacoes_consultas = models.BooleanField(default=True, null=False)
     def make_token(self) -> str:
         timestamp = int(time.time())
         hash_value = self._make_hash(timestamp)
@@ -214,6 +213,8 @@ class PushSubscription(models.Model):
     endpoint = models.URLField(max_length=255)
     p256dh = models.CharField(max_length=255)
     auth = models.CharField(max_length=255)
+    pref_agendamentos = models.BooleanField(default=True)
+    pref_aparte = models.BooleanField(default=True)
 
     class Meta:
         db_table = 'pushsubscription'
